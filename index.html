@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Trattoria AI - 義式料理食材影像辨識系統</title>
+    <style>
+        :root {
+            --primary-color: #8B0000; /* 經典義式深紅 */
+            --secondary-color: #2E8B57; /* 羅勒綠 */
+            --bg-color: #FAFAFA;
+            --card-bg: #FFFFFF;
+        }
+
+        body {
+            font-family: 'Helvetica Neue', Arial, sans-serif;
+            background-color: var(--bg-color);
+            color: #333;
+            margin: 0;
+            padding: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        header {
+            background-color: var(--primary-color);
+            color: white;
+            width: 100%;
+            text-align: center;
+            padding: 2rem 0;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        }
+
+        header h1 {
+            margin: 0;
+            font-size: 2.5rem;
+            letter-spacing: 2px;
+        }
+
+        header p {
+            margin: 0.5rem 0 0 0;
+            opacity: 0.8;
+        }
+
+        .container {
+            max-width: 800px;
+            width: 90%;
+            margin: 2rem 0;
+            background: var(--card-bg);
+            padding: 2rem;
+            border-radius: 12px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.05);
+            text-align: center;
+        }
+
+        .btn-start {
+            background-color: var(--secondary-color);
+            color: white;
+            border: none;
+            padding: 12px 30px;
+            font-size: 1.1rem;
+            border-radius: 25px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            font-weight: bold;
+            box-shadow: 0 4px 10px rgba(46,139,87,0.3);
+        }
+
+        .btn-start:hover {
+            background-color: #1E5E3A;
+            transform: translateY(-2px);
+        }
+
+        #webcam-container {
+            margin: 2rem 0;
+            display: flex;
+            justify-content: center;
+        }
+
+        #webcam-container canvas {
+            border: 4px solid var(--primary-color);
+            border-radius: 8px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+            max-width: 100%;
+        }
+
+        #label-container {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 10px;
+            margin-top: 1.5rem;
+        }
+
+        .prediction-bar {
+            width: 100%;
+            max-width: 400px;
+            background-color: #EEE;
+            border-radius: 10px;
+            overflow: hidden;
+            position: relative;
+            height: 30px;
+            display: flex;
+            align-items: center;
+            box-shadow: inset 0 2px 4px rgba(0,0,0,0.1);
+        }
+
+        .prediction-fill {
+            height: 100%;
+            background-color: var(--secondary-color);
+            width: 0%;
+            transition: width 0.2s ease;
+        }
+
+        .prediction-text {
+            position: absolute;
+            width: 100%;
+            text-align: center;
+            font-weight: bold;
+            color: #333;
+            font-size: 0.95rem;
+        }
+    </style>
+    <!-- 載入 Google TensorFlow.js 與 Teachable Machine 函式庫 -->
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@latest/dist/tf.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@latest/dist/teachablemachine-image.min.js"></script>
+</head>
+<body>
+
+    <header>
+        <h1>Trattoria AI</h1>
+        <p>義式料理與經典食材智能影像辨識系統</p>
+    </header>
+
+    <div class="container">
+        <h2>智能食材辨識</h2>
+        <p style="color: #666;">請開啟攝影機並對準義式料理（如義大利麵、披薩）或相關食材，系統將即時進行分析。</p>
+        
+        <button class="btn-start" type="button" onclick="init()">開啟攝影機辨識</button>
+        
+        <div id="webcam-container"></div>
+        <div id="label-container"></div>
+    </div>
+
+    <script type="text/javascript">
+        // 已經成功串接你專屬的模型連結！
+        const URL = "https://teachablemachine.withgoogle.com/models/bFBuy6hjQ/";
+
+        let model, webcam, labelContainer, maxClassifications;
+
+        async function init() {
+            const modelURL = URL + "model.json";
+            const metadataURL = URL + "metadata.json";
+
+            // 載入模型與權重
+            model = await tmImage.load(modelURL, metadataURL);
+            maxClassifications = model.getTotalClasses();
+
+            // 設定攝影機參數
+            const flip = true; 
+            webcam = new tmImage.Webcam(350, 350, flip); 
+            await webcam.setup(); 
+            await webcam.play();
+            window.requestAnimationFrame(loop);
+
+            // 將攝影機畫面放到網頁上
+            document.getElementById("webcam-container").appendChild(webcam.canvas);
+            
+            // 初始化結果顯示區域
+            labelContainer = document.getElementById("label-container");
+            labelContainer.innerHTML = ''; 
+            for (let i = 0; i < maxClassifications; i++) {
+                
+                let barContainer = document.createElement("div");
+                barContainer.className = "prediction-bar";
+                
+                let fill = document.createElement("div");
+                fill.className = "prediction-fill";
+                fill.id = "fill-" + i;
+                
+                let text = document.createElement("div");
+                text.className = "prediction-text";
+                text.id = "text-" + i;
+                
+                barContainer.appendChild(fill);
+                barContainer.appendChild(text);
+                labelContainer.appendChild(barContainer);
+            }
+        }
+
+        async function loop() {
+            webcam.update(); 
+            await predict();
+            window.requestAnimationFrame(loop);
+        }
+
+        async function predict() {
+            const prediction = await model.predict(webcam.canvas);
+            for (let i = 0; i < maxClassifications; i++) {
+                const className = prediction[i].className;
+                const probability = (prediction[i].probability * 100).toFixed(0);
+                
+                // 更新長條圖進度與文字
+                document.getElementById("fill-" + i).style.width = probability + "%";
+                document.getElementById("text-" + i).innerHTML = `${className}: ${probability}%`;
+            }
+        }
+    </script>
+</body>
+</html>
